@@ -3,7 +3,7 @@ services:
     image: ghcr.io/browserless/chromium:v2.63.1
     environment:
       CONCURRENT: ${CONCURRENT:-1}
-      TOKEN: ${TOKEN:?Set the Browserless token}
+      TOKEN: ${SERVICE_PASSWORD_64_BROWSERLESS}
       DEBUG: "-*"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/docs').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
@@ -18,8 +18,8 @@ services:
       browserless:
         condition: service_healthy
     environment:
-      TOKEN: ${TOKEN:?Set the Browserless token}
-      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?Set the MCP bearer token}
+      TOKEN: ${SERVICE_PASSWORD_64_BROWSERLESS}
+      MCP_AUTH_TOKEN: ${SERVICE_PASSWORD_64_MCP}
       LOGIN_VAULT: ${LOGIN_VAULT:-}
     ports:
       - "${MCP_BIND_IP:-127.0.0.1}:${MCP_PORT:-8080}:8080"
