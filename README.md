@@ -28,9 +28,20 @@ browser. Its CDP connection stays on the compose network.
 
 ## Login vault
 
-Set `LOGIN_VAULT` to a single-line JSON object in the bridge's environment. Keys
-are site names used in `fill_login`. Set it as a literal in Coolify so special
-characters in passwords are preserved. Don't commit it.
+Set `LOGIN_VAULT` to a JSON object or its base64-encoded form. Keys are site
+names used in `fill_login`. In Coolify, enable **Is Literal** and prefer base64
+to avoid quoting or interpolation issues when passwords contain special
+characters. Encode your UTF-8 JSON file as one line:
+
+```sh
+base64 < /path/to/login-vault.json | tr -d '\r\n'
+```
+
+Paste the result as the value of `LOGIN_VAULT`. Base64 is not encryption:
+protect both forms and don't commit either. A single pair of surrounding
+quotes is accepted. Startup errors identify invalid JSON, invalid decoded
+base64 JSON, or a schema problem (for example, `entry #1.domains[0]` requires
+a hostname, not a URL). They never print the configuration or its values.
 
 ```json
 {"portal":{"domains":["login.example.com"],"username":"my-user","password":"my-password","totpSecret":"JBSWY3DPEHPK3PXP"}}
