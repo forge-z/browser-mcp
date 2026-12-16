@@ -16,12 +16,15 @@ browser. Its CDP connection stays on the compose network.
    Bearer token for Fio). Keep them available at runtime; they aren't needed
    for the image build. Optionally set `LOGIN_VAULT` below. Leave `CONCURRENT`
    at its default of `1` for one bridge.
-3. Deploy. The bridge port is host-loopback only by default. On the Coolify
-   host, use [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve)
-   to proxy to `http://127.0.0.1:8080` (for a free Serve port, e.g.
-   `tailscale serve --bg --https=8443 http://127.0.0.1:8080`). Do not use
-   Funnel. Restrict access to the intended clients in your tailnet policy. If
-   the host port is occupied, set `MCP_PORT` and use that port in Serve.
+3. Under **Domains**, add your existing private tailnet hostname to the
+   `browser-mcp` service, for example `https://browser-mcp.example.com:8080`.
+   In [Coolify's domain setting](https://coolify.io/docs/knowledge-base/docker/compose),
+   `:8080` tells the proxy which **container** port to use. Clients connect
+   over HTTPS on 443; neither service publishes a host port.
+4. Deploy only with proxy ingress for this hostname restricted to your tailnet.
+   Use a tailnet-only proxy or enforce that restriction at your ingress if
+   the proxy also serves public apps. Private DNS alone does not block public
+   requests. Verify the domain is unreachable from outside the tailnet.
 
 ## Login vault
 
@@ -49,8 +52,9 @@ as trusted, and don't use the bridge as a multi-tenant browser.
 
 ## Connect from Fio
 
-Run `fio setup mcp` and register a Streamable HTTP server with the private Serve
-URL ending in `/mcp` (for example, `https://your-host.your-tailnet.ts.net:8443/mcp`).
+Run `fio setup mcp` and register a Streamable HTTP server with the private
+Coolify URL ending in `/mcp` (for example, `https://browser-mcp.example.com/mcp`,
+without the `:8080` suffix from Coolify's domain setting).
 Set its `Authorization` header to `Bearer <value of SERVICE_PASSWORD_64_MCP>`
 using the value in Coolify's **Environment Variables**. Add the URL's hostname to
 Fio's `mcp_private_hosts` and make sure the Fio host is on the tailnet with
@@ -62,5 +66,12 @@ With Node.js 24 and Docker: `npm ci`, `npm test`, `npm run build`, and
 `docker build .`. To run the stack outside Coolify, export
 `SERVICE_PASSWORD_64_BROWSERLESS` and `SERVICE_PASSWORD_64_MCP` (or set them in an
 untracked `.env` file) using distinct random values, e.g. run `openssl rand -hex 32`
-once for each. Then run `docker compose up --build`. Compose can build without
-these variables, but the bridge refuses to start without both tokens.
+once for each. To reach the bridge from your machine, publish a loopback port
+explicitly for that local run:
+
+```sh
+docker compose run --build --rm -p 127.0.0.1:18080:8080 browser-mcp
+```
+
+Connect to `http://127.0.0.1:18080/mcp`. Compose can build without these
+variables, but the bridge refuses to start without both tokens.
