@@ -34,3 +34,10 @@ test('Compose shares the Browserless token and sets a separate MCP token', { ski
   assert.equal(services['browser-mcp'].environment.TOKEN, 'test-browserless');
   assert.equal(services['browser-mcp'].environment.MCP_AUTH_TOKEN, 'test-mcp');
 });
+
+test('Compose exposes the MCP container port without publishing either service on the host', { skip: !composeAvailable }, () => {
+  const services = config();
+  assert.deepEqual(services['browser-mcp'].expose, ['8080']);
+  assert.equal(services['browser-mcp'].ports, undefined);
+  assert.equal(services.browserless.ports, undefined);
+});

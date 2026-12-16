@@ -21,5 +21,5 @@ services:
       TOKEN: ${SERVICE_PASSWORD_64_BROWSERLESS}
       MCP_AUTH_TOKEN: ${SERVICE_PASSWORD_64_MCP}
       LOGIN_VAULT: ${LOGIN_VAULT:-}
-    ports:
-      - "${MCP_BIND_IP:-127.0.0.1}:${MCP_PORT:-8080}:8080"
+    expose:
+      - "8080"
