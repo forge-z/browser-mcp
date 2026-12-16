@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const siteEntries = z.record(z.string().regex(/^[\w-]+$/), z.unknown());
 const credential = z.strictObject({
   username: z.string().min(1),
   password: z.string().min(1),
@@ -11,18 +12,85 @@ const credential = z.strictObject({
 
 export type Credential = z.infer<typeof credential>;
 
-export function parseVault(value?: string): Map<string, Credential> {
+function tryJson(text: string): unknown {
   try {
-    const entries = z.record(z.string().regex(/^[\w-]+$/), credential).parse(JSON.parse(value || '{}'));
-    const vault = new Map(Object.entries(entries));
-    for (const login of vault.values()) {
-      login.domains = login.domains.map((domain) => domain.toLowerCase());
-      if (login.totpSecret !== undefined) decodeBase32(login.totpSecret);
-    }
-    return vault;
+    return JSON.parse(text);
   } catch {
-    throw new Error('Invalid LOGIN_VAULT configuration');
+    return undefined;
   }
+}
+
+function parseInput(text: string): unknown {
+  let parsed = tryJson(text);
+  const quote = text[0];
+  if (typeof parsed === 'string' || (parsed === undefined && text.length >= 2
+    && (quote === "'" || quote === '"') && text.endsWith(quote))) {
+    text = (typeof parsed === 'string' ? parsed : text.slice(1, -1)).trim();
+    parsed = tryJson(text);
+  }
+  if (parsed !== undefined) return parsed;
+
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(text)) {
+    const bytes = Buffer.from(text, 'base64');
+    const canonical = bytes.toString('base64');
+    if (text === canonical || text === canonical.replace(/=+$/, '')) {
+      try {
+        const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return JSON.parse(decoded);
+      } catch {
+        throw new Error('LOGIN_VAULT base64 value must decode to valid UTF-8 JSON');
+      }
+    }
+  }
+  throw new Error('LOGIN_VAULT is not valid JSON or base64-encoded JSON');
+}
+
+function credentialIssue(path: string, issue: z.ZodIssue): string {
+  if (issue.code === 'unrecognized_keys') return `${path}: contains an unrecognized field`;
+  const [field, index] = issue.path;
+  switch (field) {
+    case 'username':
+    case 'password':
+      return `${path}.${field}: expected a nonempty string`;
+    case 'domains':
+      return typeof index === 'number'
+        ? `${path}.domains[${index}]: expected a hostname only, not a URL`
+        : `${path}.domains: expected a nonempty list of hostnames`;
+    case 'totpSecret':
+      return `${path}.totpSecret: expected a Base32 string`;
+    default:
+      return `${path}: expected a credential object`;
+  }
+}
+
+export function parseVault(value?: string): Map<string, Credential> {
+  const text = value?.trim();
+  const vault = new Map<string, Credential>();
+  if (!text) return vault;
+
+  const entries = siteEntries.safeParse(parseInput(text));
+  if (!entries.success) {
+    throw new Error(entries.error.issues[0].code === 'invalid_key'
+      ? 'LOGIN_VAULT contains an invalid site name; use letters, digits, underscores or hyphens'
+      : 'LOGIN_VAULT must be a JSON object keyed by site name');
+  }
+
+  for (const [index, [site, entry]] of Object.entries(entries.data).entries()) {
+    const path = `LOGIN_VAULT entry #${index + 1}`;
+    const result = credential.safeParse(entry);
+    if (!result.success) throw new Error(credentialIssue(path, result.error.issues[0]));
+    const login = result.data;
+    login.domains = login.domains.map((domain) => domain.toLowerCase());
+    if (login.totpSecret !== undefined) {
+      try {
+        decodeBase32(login.totpSecret);
+      } catch {
+        throw new Error(`${path}.totpSecret: invalid Base32 secret`);
+      }
+    }
+    vault.set(site, login);
+  }
+  return vault;
 }
 
 export function decodeBase32(secret: string): Buffer {

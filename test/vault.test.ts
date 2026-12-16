@@ -13,11 +13,51 @@ test('loads named credentials and normalizes exact hostnames', () => {
 
 test('rejects malformed vault configuration without disclosing contents', () => {
   const entry = { username: 'user', password: 'test-password', domains: ['login.example.test'] };
-  for (const input of ['{oops', JSON.stringify({ portal: { ...entry, domains: [] } }),
-    JSON.stringify({ portal: { ...entry, domains: ['https://login.example.test'] } }),
-    JSON.stringify({ portal: { ...entry, totpSecret: 'invalid !' } })]) {
-    assert.throws(() => parseVault(input), { message: 'Invalid LOGIN_VAULT configuration' });
+  for (const [input, message] of [
+    ['{oops', 'LOGIN_VAULT is not valid JSON or base64-encoded JSON'],
+    [JSON.stringify({ portal: { ...entry, domains: [] } }), 'LOGIN_VAULT entry #1.domains: expected a nonempty list of hostnames'],
+    [JSON.stringify({ portal: { ...entry, domains: ['https://login.example.test'] } }), 'LOGIN_VAULT entry #1.domains[0]: expected a hostname only, not a URL'],
+    [JSON.stringify({ portal: { ...entry, totpSecret: 'invalid !' } }), 'LOGIN_VAULT entry #1.totpSecret: invalid Base32 secret'],
+  ]) {
+    assert.throws(() => parseVault(input), { message });
   }
+});
+
+test('loads raw or base64 JSON with one layer of accidental quotes', () => {
+  const entry = { username: 'user@example.test', password: `são$'"` + '\\', domains: ['login.example.test'] };
+  const json = JSON.stringify({ portal: entry });
+  const base64 = Buffer.from(json).toString('base64');
+  for (const input of [
+    json, `  ${json} \n`, `'${json}'`, `"${json}"`, JSON.stringify(json),
+    base64, base64.replace(/=+$/, ''), `'${base64}'`, JSON.stringify(base64),
+  ]) {
+    assert.deepEqual(parseVault(input).get('portal'), entry);
+  }
+  assert.equal(parseVault(' \n ').size, 0);
+  assert.throws(() => parseVault(JSON.stringify(JSON.stringify(json))), {
+    message: 'LOGIN_VAULT must be a JSON object keyed by site name',
+  });
+});
+
+test('distinguishes invalid decoded JSON from an invalid credential schema', () => {
+  const invalidJson = Buffer.from('not valid JSON').toString('base64');
+  const invalidUtf8 = Buffer.from([0x22, 0xff, 0x22]).toString('base64');
+  for (const input of [invalidJson, invalidUtf8]) {
+    assert.throws(() => parseVault(input), { message: 'LOGIN_VAULT base64 value must decode to valid UTF-8 JSON' });
+  }
+  assert.throws(() => parseVault('e31='), { message: 'LOGIN_VAULT is not valid JSON or base64-encoded JSON' });
+
+  const entry = { username: 'synthetic-user', password: 'synthetic-password', domains: ['login.example.test'], totpSecret: 'synthetic-invalid-totp' };
+  const encode = (data: unknown) => Buffer.from(JSON.stringify(data)).toString('base64');
+  assert.throws(() => parseVault(encode({ portal: entry })), {
+    message: 'LOGIN_VAULT entry #1.totpSecret: invalid Base32 secret',
+  });
+  assert.throws(() => parseVault(encode({ portal: { ...entry, [entry.password]: entry.username } })), {
+    message: 'LOGIN_VAULT entry #1: contains an unrecognized field',
+  });
+  assert.throws(() => parseVault(encode({ [entry.username + '@invalid']: entry })), {
+    message: 'LOGIN_VAULT contains an invalid site name; use letters, digits, underscores or hyphens',
+  });
 });
 
 test('authorizes exact HTTP(S) hostnames rather than suffixes or URL credentials', () => {
